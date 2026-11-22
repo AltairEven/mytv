@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings this fork adds; upstream strings.xml stays untouched. -->
+<resources>
+    <string name="viewing_notice_available">Ready to watch</string>
+    <string name="viewing_notice_blocked">Unavailable now</string>
+    <string name="viewing_notice_low_time">Time is nearly up</string>
+    <string name="viewing_notice_remaining">%1$d min left</string>
+    <string name="viewing_notice_under_minute">Under 1 min left</string>
+    <string name="viewing_notice_until">Available until %1$s</string>
+    <string name="viewing_notice_opens">Available from %1$s</string>
+    <string name="viewing_notice_quota">Daily limit: %1$d min</string>
+    <string name="viewing_notice_quota_exhausted">Today’s time is up</string>
+    <string name="viewing_notice_usage_unavailable">Usage unavailable</string>
+    <string name="viewing_notice_invalid">Open viewing settings to save the rules again</string>
+    <string name="viewing_notice_returns_home">Returns to Home when time is up</string>
+    <string name="viewing_authorization_title">One-time access</string>
+    <string name="viewing_authorization_instructions">Enter 1–300 minutes, or press Left or Right to adjust. The timer starts on confirmation and ends if the TV sleeps or turns off.</string>
+    <string name="viewing_authorization_replace">Confirming replaces the current one-time access.</string>
+    <string name="viewing_authorization_minutes">Access duration in minutes</string>
+    <string name="viewing_authorization_confirm">Confirm access</string>
+    <string name="viewing_authorization_range">Enter a whole number from 1 to 300.</string>
+    <string name="viewing_authorization_end">End one-time access</string>
+    <string name="viewing_authorization_guard_unavailable">One-time access requires the viewing guard to be active.</string>
+    <string name="viewing_authorization_restores_rules">Regular limits resume when time is up</string>
+    <string name="viewing_authorization_draft_kept">Weekly changes are still here. Save them before returning to Home.</string>
+    <string name="viewing_period_title">Limits by time period</string>
+    <string name="viewing_period_help">Select a controlled period to set its own limits. Set each day’s part of an overnight range separately.</string>
+    <string name="viewing_period_summary">Separate limits for %1$d periods</string>
+    <string name="viewing_period_inherited">%1$s · Default limits</string>
+    <string name="viewing_default_mode">Default limits · %1$s</string>
+    <string name="viewing_period_mode">Limit type · %1$s</string>
+    <string name="viewing_period_mode_quota">Usage allowance</string>
+    <string name="viewing_period_mode_windows">Only at set times</string>
+    <string name="viewing_period_edit">Limits for %1$s</string>
+    <string name="viewing_period_add">Choose a portion of a period</string>
+    <string name="viewing_period_apply">Apply this period’s limits</string>
+    <string name="viewing_period_reset">Use default limits</string>
+    <string name="viewing_period_outside">Choose a range within one controlled period on this day.</string>
+    <string name="viewing_period_overlap">This range overlaps a period that already has separate limits.</string>
+    <string name="viewing_period_remove_first">Restore the default limits for %1$s before removing its controlled range.</string>
+    <string name="viewing_period_quota">Period allowance · %1$d min</string>
+    <string name="viewing_period_exhausted">This period’s time is up</string>
+    <string name="viewing_period_quota_picker">Period allowance (hours and minutes)</string>
+    <string name="viewing_period_quota_full">Set to 1440 minutes</string>
+    <string name="viewing_period_quota_help">Usage in other periods is counted separately. Unused minutes do not carry over.</string>
+    <string name="viewing_saved">Rules saved. Usage so far today is kept.</string>
+    <string name="viewing_saved_period_restart">Rules saved. Usage so far today is kept, but a quota period whose start time changed does not carry over the minutes used before the change.</string>
+    <string name="viewing_period_windows">Allowed times · %1$s</string>
+    <string name="viewing_period_window_title">Allowed windows within this period</string>
+    <string name="viewing_period_none">None added (all blocked)</string>
+    <string name="viewing_period_blocked">Whole period blocked</string>
+    <string name="viewing_day_windows">Allowed times in controlled time · %1$s</string>
+    <string name="viewing_save_unavailable_days">%1$s: no time can be used. Save anyway?</string>
+    <string name="viewing_hours">Hours</string>
+</resources>

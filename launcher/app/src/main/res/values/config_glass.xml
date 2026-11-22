@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ties this build to one household's TV. Change these for another set; upstream's config.xml stays as it is. -->
+<resources>
+    <!-- The streaming app whose Home tile gets the drawn banner. -->
+    <string name="glass_streaming_package" translatable="false">com.tcl.qiyiguo</string>
+    <!-- The TV's own player activity, added to Home as the HDMI entry; empty for none. -->
+    <string name="glass_tv_player" translatable="false">com.tcl.tv/com.tcl.tv.TVActivity</string>
+    <string name="glass_tv_player_label" translatable="false">移动 IPTV</string>
+    <!-- The targetSourceId extra that player is started with: this TV's provider calls HDMI1 source 8. -->
+    <integer name="glass_tv_player_source">8</integer>
+    <!-- Windows (package/class) on which Back returns to Home. The source info bar is listed because it sends the
+         last window event even after it has gone. -->
+    <string-array name="glass_tv_player_windows" translatable="false">
+        <item>com.tcl.tv/com.tcl.tv.TVActivity</item>
+        <item>com.tcl.tv/com.tcl.tv.infobar.TvInfoBar</item>
+    </string-array>
+    <!-- Packages the viewing rules never restrict, beside this app and the input methods: settings, installers,
+         the system UI and the firmware's own helpers. -->
+    <string-array name="viewing_maintenance_packages" translatable="false">
+        <item>android</item>
+        <item>com.android.systemui</item>
+        <item>com.android.settings</item>
+        <item>com.android.tv.settings</item>
+        <item>com.android.packageinstaller</item>
+        <item>com.tcl.cyberui</item>
+        <item>com.tcl.settings</item>
+        <item>com.tcl.packageinstaller.service.renew</item>
+        <item>com.tcl.MultiScreenInteraction_TV</item>
+        <item>com.droidlogic.BluetoothRemote</item>
+        <item>com.iflytek.xiri</item>
+        <item>com.tcl.walleve</item>
+    </string-array>
+</resources>

@@ -1,0 +1,511 @@
+diff --git a/main/AndroidManifest.xml b/main/AndroidManifest.xml
+index ca18afa9..4e2d9031 100644
+--- a/main/AndroidManifest.xml
++++ b/main/AndroidManifest.xml
+@@ -71,6 +71,7 @@
+     </queries>
+ 
+     <application
++        android:name=".ViewingApplication"
+         android:label="@string/app_name"
+         android:icon="@mipmap/ic_launcher"
+         android:banner="@drawable/banner"
+@@ -87,18 +88,6 @@
+             android:clearTaskOnLaunch="true"
+             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|uiMode"
+             android:screenOrientation="landscape">
+-            <!-- CVTE firmware (ro.CVT_EN_COMMON_HOME_INTENT=1) sends the Home key and boot as MAIN + HOME +
+-                 COMMON_HOME, which only matches a filter that lists both (#1201). In this one filter, not a second
+-                 one: a plain HOME intent still matches it, and a second filter could list this activity twice. -->
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+-                <category android:name="android.intent.category.HOME" />
+-                <category android:name="android.intent.category.COMMON_HOME" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <!-- ColorOS TV: boot only promotes a HOME that declares this category.
+-                     docs/devices/oppo-k9-55-oppocnm632.md (prior art: aerial-tv oppo-coloros-tv.md). -->
+-                <category android:name="com.heytap.tv.launcher.category.MODERN_HOME" />
+-            </intent-filter>
+             <!-- Listed in the TV's own app list, so it can be opened from the stock home screen too. -->
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+@@ -111,6 +100,10 @@
+             android:exported="false"
+             android:excludeFromRecents="true"
+             android:screenOrientation="landscape" />
++        <activity android:name=".ViewingSettingsActivity" android:exported="false"
++            android:excludeFromRecents="true" android:screenOrientation="landscape" />
++        <provider android:name=".ViewingProvider" android:authorities="${applicationId}.viewing"
++            android:exported="true" android:permission="android.permission.WRITE_SECURE_SETTINGS" />
+         <!-- The system input switcher (com.android.tv.action.VIEW_INPUTS), which is what the remote's Input
+              button becomes through the TV's Live TV app or InputKeyService. Disabled here and switched on by
+              MainActivity only while handle_view_inputs is true (config.xml or a theme), for sets whose stock
+diff --git a/main/java/com/gathin/tvhome/AppAdapter.java b/main/java/com/gathin/tvhome/AppAdapter.java
+index 7ab30bfd..45a6074f 100644
+--- a/main/java/com/gathin/tvhome/AppAdapter.java
++++ b/main/java/com/gathin/tvhome/AppAdapter.java
+@@ -106,7 +106,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+      * highlight, capped at the design size so 4 columns on a 1080p TV look exactly as before.
+      */
+     static int tileWidthPx(int innerWidthPx, int columns, float density) {
+-        int design = Math.round(DESIGN_W_DP * density);
++        int design = Math.round((columns == 2 ? 280f : DESIGN_W_DP) * density);
+         if (innerWidthPx <= 0 || columns <= 0) return design;
+         int cell = innerWidthPx / columns;
+         int fit = (int) ((cell - 12 * density) / FOCUS_SCALE);
+@@ -304,6 +304,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+             }
+             // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
+             // banner skips loading and decoding it.
++            if (pkg.equals(ctx.getString(R.string.glass_streaming_package))) banner = homeBanner(false);
+             Drawable icon = banner == null ? ri.loadIcon(pm) : null;
+             if (card != null) {
+                 fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
+@@ -311,6 +312,15 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+                 fresh.add(new Entry(label, component, banner, icon));
+             }
+         }
++        // glass_tv_player: the TV's own player shows HDMI and has no leanback launcher entry.
++        ComponentName iptv = tvPlayer();
++        try {
++            android.content.pm.ActivityInfo info = iptv == null ? null : pm.getActivityInfo(iptv, 0);
++            if (info != null && info.enabled && info.exported && !hidden.contains(iptv.getPackageName())) {
++                fresh.add(new Entry(ctx.getString(R.string.glass_tv_player_label), iptv, homeBanner(true), null));
++            }
++        } catch (PackageManager.NameNotFoundException ignored) {
++        }
+         Collections.sort(fresh, (a, b) -> {
+             // The owner's own order first; tiles it does not know (new installs) follow by the rule below.
+             int saved = Order.compare(savedRanks, a.component.flattenToShortString(), b.component.flattenToShortString());
+@@ -363,6 +373,40 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+         return id != 0 ? ctx.getDrawable(id) : null;
+     }
+ 
++    private ComponentName tvPlayer() {
++        return ComponentName.unflattenFromString(ctx.getString(R.string.glass_tv_player));
++    }
++
++    /** Native, lightweight artwork for the two requested home entries. */
++    private Drawable homeBanner(boolean hdmi) {
++        Bitmap bitmap = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888);
++        Canvas canvas = new Canvas(bitmap);
++        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++        paint.setShader(new android.graphics.LinearGradient(0, 0, 480, 270,
++                hdmi ? 0xFF363A43 : 0xFF14BB70, hdmi ? 0xFF1B1F28 : 0xFF00A987,
++                android.graphics.Shader.TileMode.CLAMP));
++        canvas.drawRect(0, 0, 480, 270, paint);
++        paint.setShader(null);
++        paint.setColor(Color.WHITE);
++        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
++        if (hdmi) {
++            android.graphics.Path plug = new android.graphics.Path();
++            plug.moveTo(65, 112); plug.lineTo(145, 112); plug.lineTo(145, 139);
++            plug.lineTo(130, 153); plug.lineTo(80, 153); plug.lineTo(65, 139); plug.close();
++            paint.setStyle(android.graphics.Paint.Style.STROKE); paint.setStrokeWidth(6);
++            canvas.drawPath(plug, paint); canvas.drawLine(80, 126, 130, 126, paint);
++            paint.setStyle(android.graphics.Paint.Style.FILL);
++            paint.setTextSize(46); canvas.drawText("HDMI", 185, 135, paint);
++            paint.setColor(0xFFBFC2CA); paint.setTextSize(30);
++            paint.setTypeface(android.graphics.Typeface.DEFAULT);
++            canvas.drawText(ctx.getString(R.string.glass_tv_player_label), 185, 181, paint);
++        } else {
++            paint.setTextSize(68); canvas.drawText("iQIYI", 42, 156, paint);
++            paint.setTextSize(45); canvas.drawText("爱奇艺", 249, 151, paint);
++        }
++        return new android.graphics.drawable.BitmapDrawable(ctx.getResources(), bitmap);
++    }
++
+     private Drawable loadBanner(PackageManager pm, ResolveInfo ri) {
+         int id = ri.activityInfo.banner;
+         if (id == 0) id = ri.activityInfo.applicationInfo.banner;
+@@ -473,6 +517,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+             return;
+         }
+         h.card.setVisibility(View.VISIBLE);
++        boolean permitted = new ViewingPolicy(ctx).allowed();
++        h.card.setAlpha(permitted ? 1f : .35f);
++        android.graphics.ColorMatrix gray = new android.graphics.ColorMatrix();
++        gray.setSaturation(0f);
++        android.graphics.ColorMatrixColorFilter tint = new android.graphics.ColorMatrixColorFilter(gray);
++        h.banner.setColorFilter(permitted ? null : tint);
++        h.icon.setColorFilter(permitted ? null : tint);
+         h.card.setFocusable(true);
+         h.name.setText(e.name);
+         // The dock has no labels, unless always_show_names asks for them (DockDecoration then makes room in the band).
+@@ -511,6 +562,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+         }
+         h.card.setOnClickListener(v -> launch(e));
+         h.card.setOnLongClickListener(v -> {
++            if (!ViewingPolicy.permit(ctx)) return true;
+             if (tileMenu) {
+                 int pos = h.getBindingAdapterPosition();
+                 if (pos != RecyclerView.NO_POSITION) listener.onTileLongPress(pos, v);
+@@ -529,6 +581,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+     /** Opens the tile's activity by explicit component, with no extras: a card can name nothing else. */
+     @SuppressWarnings("deprecation")
+     private void launch(Entry e) {
++        if (!ViewingPolicy.permit(ctx)) return;
+         if (e.kind == Entry.HOME_SETTINGS) {
+             ctx.startActivity(new Intent(ctx, HomeSettingsActivity.class)
+                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+@@ -537,6 +590,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+         Intent i = new Intent(Intent.ACTION_MAIN)
+                 .setComponent(e.component)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
++        if (e.component.equals(tvPlayer())) {
++            i.putExtra("targetSourceId", ctx.getResources().getInteger(R.integer.glass_tv_player_source));
++        }
+         // TV apps launch with the same leanback intent as from the stock launcher or the remote, so an app
+         // already running resumes instead of restarting; only phone apps added from the library use plain MAIN.
+         if (leanbackPackages.contains(e.pkg)) i.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+diff --git a/main/java/com/gathin/tvhome/AppLaunchActivity.java b/main/java/com/gathin/tvhome/AppLaunchActivity.java
+index 1a9f6158..b05ab4bf 100644
+--- a/main/java/com/gathin/tvhome/AppLaunchActivity.java
++++ b/main/java/com/gathin/tvhome/AppLaunchActivity.java
+@@ -12,6 +12,7 @@ public class AppLaunchActivity extends Activity {
+     @Override
+     protected void onCreate(Bundle state) {
+         super.onCreate(state);
++        if (!ViewingPolicy.permit(this)) { finish(); return; }
+         try {
+             Uri data = getIntent().getData();
+             String pkg = data == null ? null : data.getQueryParameter("id");
+diff --git a/main/java/com/gathin/tvhome/AppLibraryDialog.java b/main/java/com/gathin/tvhome/AppLibraryDialog.java
+index 3733b517..9f751c6e 100644
+--- a/main/java/com/gathin/tvhome/AppLibraryDialog.java
++++ b/main/java/com/gathin/tvhome/AppLibraryDialog.java
+@@ -506,6 +506,7 @@ final class AppLibraryDialog {
+     }
+ 
+     private void open(ResolveInfo app) {
++        if (!ViewingPolicy.permit(activity)) return;
+         close();
+         Intent intent = new Intent(Intent.ACTION_MAIN).setComponent(
+                 new ComponentName(app.activityInfo.packageName, app.activityInfo.name));
+diff --git a/main/java/com/gathin/tvhome/HomeKeyService.java b/main/java/com/gathin/tvhome/HomeKeyService.java
+index 405f2405..f15852e2 100644
+--- a/main/java/com/gathin/tvhome/HomeKeyService.java
++++ b/main/java/com/gathin/tvhome/HomeKeyService.java
+@@ -45,6 +45,10 @@ import java.util.Set;
+  * With home_long_press_home set, it takes every Home press, so one held past the long-press timeout opens this launcher
+  * instead of Android's ALL_APPS action, which nothing answers once the stock launcher is disabled (Philips TPM191E).
+  *
++ * Glass TV household build: this launcher is not the default HOME, so openHome starts MainActivity directly and
++ * home_long_press_home sends every Home press here. Back on the TV's own player (glass_tv_player_windows) returns here too, the
++ * remote's Settings and ALL_APPS buttons stay with the firmware, and the service hosts ViewingGuard.
++ *
+  * Enable over adb:
+  *   settings put secure enabled_accessibility_services com.gathin.tvhome/.HomeKeyService
+  *   settings put secure accessibility_enabled 1
+@@ -92,6 +96,10 @@ public class HomeKeyService extends AccessibilityService {
+     private boolean steppingOut;
+     /** The bound helper, so the opt-in broadcast can arm it without waiting for a new connection. */
+     static HomeKeyService running;
++    private ViewingGuard viewingGuard;
++    /** glass_tv_player_windows; one of them was the last window (tvPlayerForeground): Back returns here. */
++    private Set<String> tvPlayerWindows = Collections.emptySet();
++    private boolean tvPlayerForeground;
+ 
+     @Override
+     protected void onServiceConnected() {
+@@ -138,6 +146,7 @@ public class HomeKeyService extends AccessibilityService {
+     @Override
+     public void onDestroy() {
+         if (running == this) running = null;
++        if (viewingGuard != null) { viewingGuard.close(); viewingGuard = null; }
+         RemoteKeys.frontPackage = "";
+         RemoteKeys.release(this);
+         stopWaitingForUnlock();
+@@ -184,6 +193,8 @@ public class HomeKeyService extends AccessibilityService {
+     }
+ 
+     private void loadConfig() {
++        if (viewingGuard == null) viewingGuard = new ViewingGuard(this);
++        tvPlayerWindows = new HashSet<>(java.util.Arrays.asList(getResources().getStringArray(R.array.glass_tv_player_windows)));
+         // Keycodes and the panel choice can also come from a theme; theme.sh restarts this service.
+         Config config = Config.load(this);
+         // restore_key_services: note that this helper runs, so Home can put it back after a force stop. Here, not
+@@ -225,7 +236,8 @@ public class HomeKeyService extends AccessibilityService {
+         }
+         // home_key_service.xml subscribes to no events, so the redirects ask for window changes only when one is on.
+         AccessibilityServiceInfo info = getServiceInfo();
+-        if (info != null && (!stockHome.isEmpty() || !powerOnLiveTv.isEmpty() || watchFront)) {
++        // Household build: always, since ViewingGuard and the Back route need window changes whatever the theme sets.
++        if (info != null) {
+             info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+             // setServiceInfo() rewrites flags and drops the XML's flagRequestFilterKeyEvents, so a
+             // key_filter build that also uses a window-watching redirect loses key filtering (gear/app
+@@ -252,7 +264,7 @@ public class HomeKeyService extends AccessibilityService {
+     }
+ 
+     private boolean isSettingsKey(KeyEvent event) {
+-        if (event.getKeyCode() == KeyEvent.KEYCODE_SETTINGS) return true;
++        // Household build: KEYCODE_SETTINGS opens the TV's own settings; only listed buttons come here.
+         if (isSettingsScancode(event)) return true;
+         for (int code : settingsKeycodes) if (event.getKeyCode() == code) return true;
+         return false;
+@@ -265,6 +277,10 @@ public class HomeKeyService extends AccessibilityService {
+                 && event.getKeyCode() != KeyEvent.KEYCODE_POWER && event.getKeyCode() != KeyEvent.KEYCODE_WAKEUP) {
+             powerOnUntil = 0;
+         }
++        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && tvPlayerForeground) {
++            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openHome();
++            return true;
++        }
+         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
+         // A scancode entry is more specific than any keycode, so it goes first.
+         if (RemoteKeys.handle(this, event, inFront(appScancodes, frontAppScancodes, event.getScanCode()),
+@@ -305,9 +321,11 @@ public class HomeKeyService extends AccessibilityService {
+             redirectHomeKey(event);
+             return false;
+         }
+-        if (event.getKeyCode() != KeyEvent.KEYCODE_ALL_APPS) return false;
+-        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openHome();
+-        return true;
++        return false;   // household build: ALL_APPS stays with the firmware
++    }
++
++    static boolean isIptvWindow(Set<String> windows, CharSequence pkg, CharSequence cls) {
++        return windows.contains(pkg + "/" + cls);
+     }
+ 
+     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
+@@ -321,6 +339,8 @@ public class HomeKeyService extends AccessibilityService {
+     @Override
+     public void onAccessibilityEvent(AccessibilityEvent event) {
+         if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
++        if (viewingGuard != null) viewingGuard.window(event.getPackageName(), event.getClassName());
++        tvPlayerForeground = isIptvWindow(tvPlayerWindows, event.getPackageName(), event.getClassName());
+         // app_keys "front:" entries: only activities count, so a toast or the volume bar doesn't change the app in front.
+         if ((!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty())
+                 && event.getPackageName() != null && event.getClassName() != null) {
+@@ -440,9 +460,8 @@ public class HomeKeyService extends AccessibilityService {
+     }
+ 
+     private void openHome() {
+-        Intent open = stockHomeStays() ? new Intent(this, MainActivity.class)
+-                : new Intent(Intent.ACTION_MAIN).setPackage(getPackageName());
+-        startActivity(open.addCategory(Intent.CATEGORY_HOME)
++        // Household build: no HOME filter, so a Home intent finds nothing; start MainActivity like an app.
++        startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+     }
+ 
+diff --git a/main/java/com/gathin/tvhome/MainActivity.java b/main/java/com/gathin/tvhome/MainActivity.java
+index dc7f6222..17311d7d 100644
+--- a/main/java/com/gathin/tvhome/MainActivity.java
++++ b/main/java/com/gathin/tvhome/MainActivity.java
+@@ -142,6 +142,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private boolean coocaaSources;
+ 
+     private AppAdapter adapter;
++    private ViewingHome viewingHome;
+     private RecyclerView grid;
+     private FrameLayout root;
+     private WallpaperPlayer wallpaperPlayer;
+@@ -918,6 +919,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         btnWifi.setOnKeyListener(pillKeys);
+         btnVpn.setOnKeyListener(pillKeys);
+         btnSettings.setOnKeyListener(pillKeys);
++        View scheduleButton = findViewById(R.id.btnSchedule);
++        scheduleButton.setOnKeyListener(pillKeys);
++        scheduleButton.setOnClickListener(v -> startActivity(new Intent(this, ViewingSettingsActivity.class)));
+         btnReorder.setOnKeyListener(pillKeys);
+         btnLibraryTop.setOnKeyListener(pillKeys);
+         for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
+@@ -1103,6 +1107,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             recreate();
+             return;
+         }
++        if (viewingHome == null) viewingHome = new ViewingHome(this, adapter);
++        viewingHome.resume();
+         restartIdleClock();
+         promptsPaused = false;
+         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
+@@ -1311,6 +1317,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         // Only Home's own share is dropped: a key service that saw the same DOWN keeps its hold.
+         RemoteKeys.release(this);
+         cancelHoldOk();
++        if (viewingHome != null) viewingHome.pause();
+         root.removeCallbacks(showIdleClock);
+         endReorder();   // Home or another app while reordering keeps the order so far
+         wallpaperPlayer.stop();
+@@ -1785,6 +1792,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+ 
+     @Override
+     public void onLibraryRequested() {
++        if (!ViewingPolicy.permit(this)) return;
+         if (appLibrary != null) appLibrary.close();
+         if (openPopup != null) openPopup.dismiss();
+         libraryFocusPending = false;
+@@ -3246,6 +3254,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+      *  low-memory TV the app can push the launcher out of memory, and an apply() still in flight was lost then, so
+      *  every Home press opened the app again. */
+     private boolean openLiveTvAfterBoot() {
++        if (!new ViewingPolicy(this).allowed()) return false;
+         String app = openOnStartChoice ? getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+                 .getString(OpenOnStart.KEY, "") : "";
+         if (!bootToLiveTv && app.isEmpty()) return false;
+@@ -3298,6 +3307,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     /** The TV's own source-selection panel, for TVs that have no TvInputManager (TCL Android TV 9): a
+      *  service, or an activity on sets whose panel is a dialog (BYINTEK U4's QuickSourceActivity). */
+     private void openSourcePanel() {
++        if (!ViewingPolicy.permit(this)) return;
+         Intent i = new Intent(sourcePanelAction);
+         ComponentName c = ComponentName.unflattenFromString(sourcePanelService);
+         if (c != null) i.setComponent(c);
+@@ -3321,6 +3331,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     }
+ 
+     private void open(Intent i) {
++        if (!ViewingPolicy.permit(this)) return;
+         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+         try {
+             startActivity(i);
+@@ -3348,6 +3359,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+      *  throws SecurityException, which used to take Home down with it (YaOS before the manifest asked
+      *  for ACCESS_TV_SOURCE). */
+     private void openInput(String inputId) {
++        if (!ViewingPolicy.permit(this)) return;
+         // A CEC device is a child input of its HDMI port; the vendor source number belongs to the port
+         // (MiTV-MFFU0). Only that lookup uses the parent: the generic path below still opens the child.
+         String sourceId = inputId;
+@@ -3414,6 +3426,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+ 
+     /** Dropdown menu under the Inputs pill: HDMI ports (with connection state), AV and Live TV. */
+     private void showInputs() {
++        if (!ViewingPolicy.permit(this)) return;
+         // A configured source panel and no Live TV row to offer next to it: the panel is the whole menu.
+         // The BYINTEK U4 needs this, as its TvInputManager lists three HDMI ports and an AV input it doesn't have.
+         List<CoocaaSources.Source> coocaa = coocaaSources ? CoocaaSources.list(this) : Collections.emptyList();
+diff --git a/main/java/com/gathin/tvhome/RemoteKeys.java b/main/java/com/gathin/tvhome/RemoteKeys.java
+index 6fd9d9d1..d616d266 100644
+--- a/main/java/com/gathin/tvhome/RemoteKeys.java
++++ b/main/java/com/gathin/tvhome/RemoteKeys.java
+@@ -427,6 +427,7 @@ final class RemoteKeys {
+      *  "package/.Activity" target opens that activity. */
+     static void launch(Context ctx, String pkg) {
+         if (pkg == null || runAction(ctx, pkg)) return;
++        if (!ViewingPolicy.permit(ctx)) return;
+         if (INPUTS.equals(pkg)) {
+             // This launcher's own Inputs menu, as InputsRequestActivity opens it: addressed to Home directly, so a
+             // vendor input picker that also answers VIEW_INPUTS never turns it into a chooser.
+diff --git a/main/res/layout/activity_main.xml b/main/res/layout/activity_main.xml
+index 4dd006b4..3a5a21dc 100644
+--- a/main/res/layout/activity_main.xml
++++ b/main/res/layout/activity_main.xml
+@@ -373,6 +373,12 @@
+                     android:drawableStart="@drawable/ic_apps_pill"
+                     android:nextFocusDown="@+id/grid" />
+ 
++                <TextView
++                    android:id="@+id/btnSchedule"
++                    style="@style/TopButton"
++                    android:text="@string/viewing_hours"
++                    android:nextFocusDown="@+id/grid" />
++
+                 <TextView
+                     android:id="@+id/btnSettings"
+                     style="@style/TopButton"
+@@ -391,7 +397,8 @@
+ 
+             <androidx.recyclerview.widget.RecyclerView
+                 android:id="@+id/grid"
+-                android:layout_width="match_parent"
++                android:layout_width="640dp"
++                android:layout_gravity="center_horizontal"
+                 android:layout_height="match_parent"
+                 android:paddingTop="10dp"
+                 android:paddingBottom="40dp"
+@@ -412,4 +419,5 @@
+         android:layout_height="10dp"
+         android:alpha="0"
+         android:importantForAccessibility="no" />
++    <include layout="@layout/viewing_notice" />
+ </FrameLayout>
+diff --git a/main/res/values/config.xml b/main/res/values/config.xml
+index a32a1068..499bfe19 100644
+--- a/main/res/values/config.xml
++++ b/main/res/values/config.xml
+@@ -272,7 +272,8 @@
+          there. HomeKeyService (HOME_KEY_SERVICE=1) then takes the Home key itself and opens Home on release. Needs
+          key_filter, so held keys such as Volume Up/Down stop repeating (confirmed on that Philips; single presses
+          still step). A theme's config.json can set it too. Off by default. -->
+-    <bool name="home_long_press_home">false</bool>
++    <!-- Glass TV household build: on, so every Home press opens this launcher without the stock home first. -->
++    <bool name="home_long_press_home">true</bool>
+ 
+     <!-- Show the Solar Hijri (Shamsi) date used in Iran and Afghanistan, e.g. "27 Mehr 1405", above the
+          Gregorian date. -->
+@@ -409,7 +410,8 @@
+     <!-- Hold OK on a tile opens a small menu: Move (picks the tile up for reordering), Remove from Home (only with
+          app_library) and App info. On by default since 3.3; false keeps the old behaviour: holding OK opens the app's
+          App info page. A theme's config.json can set "tile_menu" either way. -->
+-    <bool name="tile_menu">true</bool>
++    <!-- Glass TV household build: off, so holding OK keeps opening App info as before 3.3. -->
++    <bool name="tile_menu">false</bool>
+ 
+     <!-- Grid rows left visible under the dock on the home screen. 0 = dock sits at the very bottom. Tiles shrink if
+          the dock, its title and this many rows would not otherwise fit the screen height. -->
+diff --git a/main/res/xml/locales_config.xml b/main/res/xml/locales_config.xml
+index 7f7eab59..5c983372 100644
+--- a/main/res/xml/locales_config.xml
++++ b/main/res/xml/locales_config.xml
+@@ -1,40 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Languages the launcher is translated into. Lets Android 13+ give the launcher its own language
+-     (set it with "cmd locale set-app-locales", see the README), since TVs rarely offer
+-     every language system-wide. -->
+ <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+     <locale android:name="en" />
+-    <locale android:name="nb" />
+-    <locale android:name="de" />
+-    <locale android:name="ca" />
+-    <locale android:name="es" />
+-    <!-- Latin American Spanish (values-b+es+419). -->
+-    <locale android:name="es-419" />
+-    <locale android:name="fr" />
+-    <locale android:name="ru" />
+     <locale android:name="zh-CN" />
+     <locale android:name="zh-TW" />
+-    <locale android:name="th" />
+-    <locale android:name="sr-Latn" />
+-    <locale android:name="pl" />
+-    <locale android:name="ar" />
+-    <!-- Android uses the legacy iw qualifier for Hebrew resources. -->
+-    <locale android:name="iw" />
+-    <locale android:name="tr" />
+-    <locale android:name="pt" />
+-    <!-- values-pt is Brazilian Portuguese; values-pt-rPT holds the European wording where it differs. -->
+-    <locale android:name="pt-PT" />
+-    <locale android:name="fi" />
+-    <locale android:name="vi" />
+-    <locale android:name="bn" />
+-    <locale android:name="cs" />
+-    <locale android:name="it" />
+-    <locale android:name="in" />
+-    <locale android:name="nl" />
+-    <locale android:name="uz" />
+-    <locale android:name="uk" />
+-    <locale android:name="ko" />
+-    <locale android:name="da" />
+-    <locale android:name="sv" />
+-    <locale android:name="ast" />
+ </locale-config>
+diff --git a/test/java/com/gathin/tvhome/TileFitTest.java b/test/java/com/gathin/tvhome/TileFitTest.java
+index 55bba3fc..6a68f9e1 100644
+--- a/test/java/com/gathin/tvhome/TileFitTest.java
++++ b/test/java/com/gathin/tvhome/TileFitTest.java
+@@ -69,4 +69,12 @@ public class TileFitTest {
+         assertTrue(AppAdapter.tileWidthPx(INNER, GRID_H, 4, 1, false, true, D)
+                 > AppAdapter.tileWidthPx(INNER, GRID_H, 4, 1, true, true, D));
+     }
++    @Test
++    public void twoLargeHomeTilesFitWithFocusZoom() {
++        float density = 1.5f;
++        int inner = Math.round(620 * density);
++        int width = AppAdapter.tileWidthPx(inner, 2, density);
++        assertTrue(width > 180 * density);
++        assertTrue(width * AppAdapter.FOCUS_SCALE + 12 * density <= inner / 2f + 1);
++    }
+ }

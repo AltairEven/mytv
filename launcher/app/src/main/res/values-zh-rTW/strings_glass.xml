@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings this fork adds; upstream strings.xml stays untouched. -->
+<resources>
+    <string name="viewing_notice_available">可以觀看</string>
+    <string name="viewing_notice_blocked">暫不可用</string>
+    <string name="viewing_notice_low_time">時間快用完</string>
+    <string name="viewing_notice_remaining">剩餘 %1$d 分鐘</string>
+    <string name="viewing_notice_under_minute">剩餘不足 1 分鐘</string>
+    <string name="viewing_notice_until">本時段至 %1$s</string>
+    <string name="viewing_notice_opens">%1$s 起可觀看</string>
+    <string name="viewing_notice_quota">今日額度 %1$d 分鐘</string>
+    <string name="viewing_notice_quota_exhausted">今日額度已用完</string>
+    <string name="viewing_notice_usage_unavailable">用量記錄無法使用</string>
+    <string name="viewing_notice_invalid">請在時段設定中重新儲存規則</string>
+    <string name="viewing_notice_returns_home">時間用完後返回主畫面</string>
+    <string name="viewing_authorization_title">一次性授權</string>
+    <string name="viewing_authorization_instructions">輸入 1～300 分鐘，或按左右鍵逐分鐘調整。確認後開始計時，關機或休眠時授權失效。</string>
+    <string name="viewing_authorization_replace">確認後將取代目前的一次性授權。</string>
+    <string name="viewing_authorization_minutes">授權分鐘數</string>
+    <string name="viewing_authorization_confirm">確認授權</string>
+    <string name="viewing_authorization_range">請輸入 1～300 之間的整數。</string>
+    <string name="viewing_authorization_end">提前結束授權</string>
+    <string name="viewing_authorization_guard_unavailable">觀看管理服務尚未就緒，暫時無法授權。</string>
+    <string name="viewing_authorization_restores_rules">到期後恢復一般管控</string>
+    <string name="viewing_authorization_draft_kept">每週規則草稿已保留，請儲存後返回主畫面。</string>
+    <string name="viewing_period_title">各時段限制策略</string>
+    <string name="viewing_period_help">選擇受管控時段即可個別設定策略。跨夜範圍在兩天內分別設定。</string>
+    <string name="viewing_period_summary">%1$d 段獨立策略</string>
+    <string name="viewing_period_inherited">%1$s · 使用預設策略</string>
+    <string name="viewing_default_mode">預設管控策略 · %1$s</string>
+    <string name="viewing_period_mode">本段管控模式 · %1$s</string>
+    <string name="viewing_period_mode_quota">按累計時長</string>
+    <string name="viewing_period_mode_windows">只在指定時間可用</string>
+    <string name="viewing_period_edit">%1$s 的限制策略</string>
+    <string name="viewing_period_add">自選一部分受管控時段</string>
+    <string name="viewing_period_apply">套用本段策略</string>
+    <string name="viewing_period_reset">恢復預設策略</string>
+    <string name="viewing_period_outside">請在當天的同一受管控範圍內選擇開始和結束時間。</string>
+    <string name="viewing_period_overlap">該範圍與已有獨立策略的時段重疊。</string>
+    <string name="viewing_period_remove_first">請先將 %1$s 恢復為預設策略，再移除這段管控範圍。</string>
+    <string name="viewing_period_quota">本段額度 %1$d 分鐘</string>
+    <string name="viewing_period_exhausted">本時段額度已用完</string>
+    <string name="viewing_period_quota_picker">本段時長額度（小時和分鐘）</string>
+    <string name="viewing_period_quota_full">設為 1440 分鐘</string>
+    <string name="viewing_period_quota_help">各段獨立累計，剩餘額度不會結轉。</string>
+    <string name="viewing_saved">管控規則已儲存，今日已用時長保留</string>
+    <string name="viewing_saved_period_restart">管控規則已儲存。今日已用時長保留；開始時間改動過的獨立額度時段，不沿用改動前的已用時長。</string>
+    <string name="viewing_period_windows">本段可用時間 · %1$s</string>
+    <string name="viewing_period_window_title">可用時段必須在本段範圍內</string>
+    <string name="viewing_period_none">未新增（全部禁止）</string>
+    <string name="viewing_period_blocked">整段禁止</string>
+    <string name="viewing_day_windows">管控內可用時間 · %1$s</string>
+    <string name="viewing_save_unavailable_days">%1$s沒有任何可用時間。確認儲存？</string>
+    <string name="viewing_hours">時段</string>
+</resources>

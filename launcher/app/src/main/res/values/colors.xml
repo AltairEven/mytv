@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="viewing_notice_available_accent">#FFB3F4D7</color>
+    <color name="viewing_notice_blocked_accent">#FFD0E4F4</color>
+    <color name="viewing_notice_low_time_accent">#FFFFDCAA</color>
+</resources>

@@ -1,0 +1,32 @@
+{
+  "dock_apps": [
+    "com.tcl.qiyiguo",
+    "com.tcl.tv"
+  ],
+  "background_color": "#090C14",
+  "wallpaper": true,
+  "cinematic_home": true,
+  "dock_glass": true,
+  "icon_only_buttons": true,
+  "app_glow": true,
+  "glow_style": "horizon",
+  "focus_overshoot": false,
+  "advanced_effects": true,
+  "fill_dock": false,
+  "columns": 2,
+  "restore_key_services": false,
+  "boot_to_live_tv": false,
+  "open_on_start_choice": false,
+  "live_tv_package": "com.tcl.tv",
+  "live_tv_action": "android.intent.action.TV",
+  "stock_home_redirect": "com.tcl.cyberui",
+  "key_filter": true,
+  "consume_volume_keys": false,
+  "app_labels": [
+    "com.tcl.qiyiguo=爱奇艺"
+  ],
+  "ambient_glow": false,
+  "cinematic_art": 0,
+  "cinematic_dots": false,
+  "dock_even_padding": true
+}

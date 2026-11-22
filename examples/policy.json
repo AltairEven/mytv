@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "enabled": false,
+  "days": [
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    },
+    {
+      "controlled": "09:00-12:00,18:00-21:00",
+      "outside": "deny",
+      "mode": "quota",
+      "windows": "",
+      "quotaMinutes": 60
+    }
+  ]
+}

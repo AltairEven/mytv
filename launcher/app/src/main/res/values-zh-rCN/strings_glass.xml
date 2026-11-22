@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings this fork adds; upstream strings.xml stays untouched. -->
+<resources>
+    <string name="viewing_notice_available">可以观看</string>
+    <string name="viewing_notice_blocked">暂不可用</string>
+    <string name="viewing_notice_low_time">时间快用完</string>
+    <string name="viewing_notice_remaining">剩余 %1$d 分钟</string>
+    <string name="viewing_notice_under_minute">剩余不足 1 分钟</string>
+    <string name="viewing_notice_until">本时段至 %1$s</string>
+    <string name="viewing_notice_opens">%1$s 起可观看</string>
+    <string name="viewing_notice_quota">今日额度 %1$d 分钟</string>
+    <string name="viewing_notice_quota_exhausted">今日额度已用完</string>
+    <string name="viewing_notice_usage_unavailable">用量记录不可用</string>
+    <string name="viewing_notice_invalid">请在时段设置里重新保存规则</string>
+    <string name="viewing_notice_returns_home">时间用完后返回桌面</string>
+    <string name="viewing_authorization_title">一次性授权</string>
+    <string name="viewing_authorization_instructions">输入 1～300 分钟，或按左右键逐分钟调整。确认后开始计时，关机或休眠时授权失效。</string>
+    <string name="viewing_authorization_replace">确认后将替换当前的一次性授权。</string>
+    <string name="viewing_authorization_minutes">授权分钟数</string>
+    <string name="viewing_authorization_confirm">确认授权</string>
+    <string name="viewing_authorization_range">请输入 1～300 之间的整数。</string>
+    <string name="viewing_authorization_end">提前结束授权</string>
+    <string name="viewing_authorization_guard_unavailable">观看守护服务未就绪，暂时无法授权。</string>
+    <string name="viewing_authorization_restores_rules">到期后恢复常规管控</string>
+    <string name="viewing_authorization_draft_kept">每周规则草稿已保留，请保存后返回桌面。</string>
+    <string name="viewing_period_title">各时段限制策略</string>
+    <string name="viewing_period_help">选择受控时段即可单独设置策略。跨夜范围在两天内分别设置。</string>
+    <string name="viewing_period_summary">%1$d 段独立策略</string>
+    <string name="viewing_period_inherited">%1$s · 使用默认策略</string>
+    <string name="viewing_default_mode">默认管控策略 · %1$s</string>
+    <string name="viewing_period_mode">本段管控模式 · %1$s</string>
+    <string name="viewing_period_mode_quota">按累计时长</string>
+    <string name="viewing_period_mode_windows">只在指定时间可用</string>
+    <string name="viewing_period_edit">%1$s 的限制策略</string>
+    <string name="viewing_period_add">自选一部分受控时段</string>
+    <string name="viewing_period_apply">应用本段策略</string>
+    <string name="viewing_period_reset">恢复默认策略</string>
+    <string name="viewing_period_outside">请在当天的同一受控范围内选择开始和结束时间。</string>
+    <string name="viewing_period_overlap">该范围与已有独立策略的时段重叠。</string>
+    <string name="viewing_period_remove_first">请先将 %1$s 恢复为默认策略，再移除这段管控范围。</string>
+    <string name="viewing_period_quota">本段额度 %1$d 分钟</string>
+    <string name="viewing_period_exhausted">本时段额度已用完</string>
+    <string name="viewing_period_quota_picker">本段时长额度（小时和分钟）</string>
+    <string name="viewing_period_quota_full">设为 1440 分钟</string>
+    <string name="viewing_period_quota_help">各段独立累计，剩余额度不会结转。</string>
+    <string name="viewing_saved">管控规则已保存，今日已用时长保留</string>
+    <string name="viewing_saved_period_restart">管控规则已保存。今日已用时长保留；开始时间改动过的独立额度时段，不沿用改动前的已用时长。</string>
+    <string name="viewing_period_windows">本段可用时间 · %1$s</string>
+    <string name="viewing_period_window_title">可用时段必须在本段范围内</string>
+    <string name="viewing_period_none">未添加（全部禁止）</string>
+    <string name="viewing_period_blocked">整段禁止</string>
+    <string name="viewing_day_windows">管控内可用时间 · %1$s</string>
+    <string name="viewing_save_unavailable_days">%1$s没有任何可用时间。确认保存？</string>
+    <string name="viewing_hours">时段</string>
+</resources>

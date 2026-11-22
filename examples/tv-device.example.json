@@ -1,0 +1,12 @@
+{
+  "identity": {
+    "ro.product.model": "<adb shell getprop ro.product.model>",
+    "ro.product.device": "<adb shell getprop ro.product.device>",
+    "ro.build.fingerprint": "<adb shell getprop ro.build.fingerprint>",
+    "ro.build.version.sdk": "<adb shell getprop ro.build.version.sdk>"
+  },
+  "stock_home": "com.example.stocklauncher/.MainActivity",
+  "required_packages": ["com.example.stocklauncher", "com.gathin.tvhome"],
+  "expected_disabled": [],
+  "theme": {"key_filter": true, "consume_volume_keys": false}
+}

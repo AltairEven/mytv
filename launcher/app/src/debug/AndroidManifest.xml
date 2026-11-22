@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="玻璃界面 · 本地预览" tools:replace="android:label">
+        <!-- The production settings screen stays unexported. This entry is for local ADB preview only. -->
+        <activity android:name=".ViewingSettingsActivity" android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>
