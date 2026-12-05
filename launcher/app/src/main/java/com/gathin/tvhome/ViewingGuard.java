@@ -49,6 +49,7 @@ final class ViewingGuard {
     private boolean holdingFocus;
     private boolean wasAllowed = true;
     private final ViewingUsage usage;
+    private final ViewingCountdownOverlay countdown;
     private boolean screenOn, closed;
     static void visibilityChanged() {
         ViewingGuard guard = active;
@@ -98,6 +99,7 @@ final class ViewingGuard {
 
     ViewingGuard(AccessibilityService service) {
         this.service = service;
+        countdown = new ViewingCountdownOverlay(service, handler);
         maintenance.add(service.getPackageName());
         maintenance.addAll(Arrays.asList(service.getResources().getStringArray(R.array.viewing_maintenance_packages)));
         usage = ViewingUsage.get(service);
@@ -148,6 +150,10 @@ final class ViewingGuard {
         check(); // Totals reach storage at the next checkpoint, not on every window event.
     }
 
+    boolean isCountdownWindow(CharSequence pkg, int windowId) {
+        return countdown.ownsWindow(pkg, windowId);
+    }
+
     private void check() { check(false); }
 
     private void check(boolean forceSave) {
@@ -157,6 +163,7 @@ final class ViewingGuard {
             authorization.end();
         }
         ViewingPolicy policy = new ViewingPolicy(service);
+        long checkedAt = SystemClock.elapsedRealtime();
         ZonedDateTime now = ZonedDateTime.now();
         boolean glassForeground = ViewingApplication.foreground();
         boolean watching = ViewingApplication.countsUsage(screenOn, glassForeground);
@@ -165,6 +172,10 @@ final class ViewingGuard {
         ViewingRules.Decision decision = policy.decision(now);
         boolean allowed = decision.allowed;
         boolean temporarilyAllowed = decision.reason == ViewingRules.Reason.TEMPORARY_AUTHORIZATION;
+        long remaining = ViewingNotice.playbackRemainingMs(watching, policy.rules, now, decision,
+                time -> usage.used(time, policy.rules), usage.healthy());
+        long countdownDeadline = temporarilyAllowed ? grantDeadline : checkedAt + remaining;
+        countdown.setDeadline(remaining > 0 ? countdownDeadline : 0);
         if (!temporarilyAllowed) authorization.end();
         lastCharging = watching && !temporarilyAllowed && policy.rules.charges(now);
         lastCheckAt = System.currentTimeMillis(); lastAllowed = allowed;
@@ -263,6 +274,7 @@ final class ViewingGuard {
 
     void close() {
         closed = true;
+        countdown.setDeadline(0);
         authorization.end();
         usage.update(ZonedDateTime.now(), new ViewingPolicy(service).rules, false, 0, true);
         service.unregisterReceiver(changes);

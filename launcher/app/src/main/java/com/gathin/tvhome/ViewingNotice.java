@@ -6,7 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.ToLongFunction;
 
-/** Projects the next opening or limit for the desktop card without applying any usage. */
+/** Projects the next opening or viewing limit for the desktop card and playback readout. */
 final class ViewingNotice {
     enum State { AVAILABLE, BLOCKED, LOW_TIME }
 
@@ -31,6 +31,26 @@ final class ViewingNotice {
 
     static ViewingNotice evaluate(ViewingRules rules, ZonedDateTime now,
                                   ToLongFunction<ZonedDateTime> recordedUse, boolean usageHealthy) {
+        return project(rules, now, recordedUse, usageHealthy, false);
+    }
+
+    /** Show the active grant first; otherwise count down to the first limit within controlled time. */
+    static long playbackRemainingMs(boolean watching, ViewingRules rules, ZonedDateTime now,
+                                    ViewingRules.Decision decision, ToLongFunction<ZonedDateTime> recordedUse,
+                                    boolean usageHealthy) {
+        if (!watching || !decision.allowed) return 0;
+        if (decision.reason == ViewingRules.Reason.TEMPORARY_AUTHORIZATION) return decision.remainingMs;
+        if (!rules.enabled || !rules.controlled.allowed(now)) return 0;
+        ViewingNotice notice = project(rules, now, recordedUse, usageHealthy, true);
+        if (!notice.decision.allowed) return 0;
+        if (notice.remainingMs >= 0) return notice.remainingMs;
+        // With an unrestricted full week there is no viewing limit. Show the rest of today's schedule.
+        return rules.controlled.nextChange(now) - now.toInstant().toEpochMilli();
+    }
+
+    private static ViewingNotice project(ViewingRules rules, ZonedDateTime now,
+                                         ToLongFunction<ZonedDateTime> recordedUse, boolean usageHealthy,
+                                         boolean stopAtEndOfControl) {
         long used = recordedUse.applyAsLong(now);
         ViewingRules.Decision current = rules.decide(now, used, usageHealthy);
         if (!rules.enabled) return new ViewingNotice(current, null, -1, false);
@@ -56,6 +76,8 @@ final class ViewingNotice {
                 quotaRunsOutAtEdge = segment.remainingMs == span;
                 used += span;
             }
+            if (stopAtEndOfControl && !rules.controlled.allowed(edge))
+                return new ViewingNotice(current, edge, edgeMs - start, true);
             ViewingRules.Period nextPeriod = rules.period(edge);
             boolean sameBucket = nextPeriod == projectedPeriod && edge.toLocalDate().equals(cursor.toLocalDate());
             if (!sameBucket) {

@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 
 /** PIN gate and remote-friendly native time pickers. Never displays a stored PIN or a reset shortcut. */
 public final class ViewingSettingsActivity extends Activity {
+    static final String ACTION_VERIFY_LIBRARY_PIN = "com.gathin.tvhome.action.VERIFY_LIBRARY_PIN";
     private LinearLayout rows;
     private SharedPreferences prefs;
     private String authorizedDigest = "";
@@ -49,8 +50,11 @@ public final class ViewingSettingsActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); login(); }
-    @Override protected void onStop() {
+    @Override protected void onPause() {
         loginGeneration++;
+        super.onPause();
+    }
+    @Override protected void onStop() {
         expires = 0; authorizedDigest = "";
         super.onStop();
     }
@@ -86,16 +90,19 @@ public final class ViewingSettingsActivity extends Activity {
 
     private void login() {
         final int generation = ++loginGeneration;
+        final boolean forLibrary = ACTION_VERIFY_LIBRARY_PIN.equals(getIntent().getAction());
+        final String unlock = forLibrary ? getString(R.string.viewing_open_library) : "解锁设置";
         expires = 0; authorizedDigest = "";
         if (!ViewingUi.allowPreviewCapture((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0, getPackageName()))
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page("家长验证");
-        label("输入 6 位管理 PIN，调整观看时间与每日额度。", 18);
+        label(forLibrary ? getString(R.string.viewing_library_pin_prompt) : "输入 6 位管理 PIN，调整观看时间与每日额度。", 18);
         LinearLayout content = new LinearLayout(this); content.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout introduction = new LinearLayout(this); introduction.setOrientation(LinearLayout.VERTICAL);
         introduction.setPadding(0, 0, ViewingUi.dp(this, 48), 0);
-        introduction.addView(ViewingUi.text(this, "让观看\n更有节奏", 42, ViewingUi.TEXT));
-        TextView description = ViewingUi.text(this, "为每天安排合适的观看时间。\n设置受 PIN 保护，取消即可返回。", 19, ViewingUi.MUTED);
+        introduction.addView(ViewingUi.text(this, forLibrary ? getString(R.string.app_library) : "让观看\n更有节奏", 42, ViewingUi.TEXT));
+        TextView description = ViewingUi.text(this, forLibrary ? getString(R.string.viewing_library_pin_help)
+                : "为每天安排合适的观看时间。\n设置受 PIN 保护，取消即可返回。", 19, ViewingUi.MUTED);
         description.setPadding(0, ViewingUi.dp(this, 24), 0, ViewingUi.dp(this, 24)); introduction.addView(description);
         introduction.addView(ViewingUi.text(this, "使用遥控器数字键或键盘输入\n输入完成后确认解锁", 16, ViewingUi.ACCENT));
         content.addView(introduction, new LinearLayout.LayoutParams(0, -2, 1));
@@ -126,7 +133,7 @@ public final class ViewingSettingsActivity extends Activity {
         panel.addView(input, new LinearLayout.LayoutParams(-1, ViewingUi.dp(this, 64))); pinInput = input;
         TextView feedback = ViewingUi.text(this, "数字键输入 · 退格键删除", 16, ViewingUi.MUTED);
         feedback.setGravity(Gravity.CENTER); feedback.setMinHeight(ViewingUi.dp(this, 48)); panel.addView(feedback);
-        Button submit = makeButton("解锁设置", () -> {}); pinSubmit = submit;
+        Button submit = makeButton(unlock, () -> {}); pinSubmit = submit;
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, ViewingUi.dp(this, 50));
         sp.topMargin = ViewingUi.dp(this, 10); panel.addView(submit, sp);
         Button back = makeButton("返回桌面", this::finish);
@@ -164,9 +171,14 @@ public final class ViewingSettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     verifying = false;
                     if (isFinishing() || isDestroyed() || generation != loginGeneration) return;
-                    input.setEnabled(true); submit.setEnabled(true); submit.setText("解锁设置");
+                    input.setEnabled(true); submit.setEnabled(true); submit.setText(unlock);
                     if (accepted && digest.equals(prefs.getString("digest", ""))) {
                         prefs.edit().putInt("failures", 0).putLong("retry_after", 0).apply();
+                        if (forLibrary) {
+                            setResult(RESULT_OK);
+                            finish();
+                            return;
+                        }
                         authorizedDigest = digest; expires = SystemClock.elapsedRealtime() + 300000;
                         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
                         originalRules = new ViewingPolicy(this).rules;

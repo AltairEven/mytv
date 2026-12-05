@@ -25,6 +25,8 @@ UPSTREAM = ROOT / 'upstream'
 PYTHON = ROOT.parent / '.venv/bin/python'
 WORK = ROOT.parent / 'work'
 PACKAGE = 'com.gathin.tvhome'
+THEME_FILE = '/sdcard/Android/data/' + PACKAGE + '/files/config.json'
+LIBRARY_FLAGS = {'app_library': True, 'app_library_selection': True}
 STATUS = 'content call --uri content://com.gathin.tvhome.viewing --method status'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
@@ -82,6 +84,7 @@ def load_profile(path):
         re.fullmatch(r'[\w.-]+', key) and isinstance(value, str) for key, value in identity.items()),
         '设备身份应为非空的 getprop 属性 → 期望值')
     require(re.fullmatch(r'[\w.]+/[\w.]+', profile['stock_home']), '无效的原 HOME 组件')
+    require(isinstance(profile['theme'], dict), '本地设备的主题预期值必须是 JSON 对象')
     return profile
 
 
@@ -166,7 +169,7 @@ def snapshot(tv, profile, directory, phase):
         'autostart': 'cmd appops get ' + PACKAGE + ' APP_AUTO_START',
         'adb': 'settings get global adb_enabled', 'activity': 'dumpsys activity activities',
         'boot_id': 'cat /proc/sys/kernel/random/boot_id', 'date': 'date +%F',
-        'policy': STATUS, 'theme': 'cat /sdcard/Android/data/' + PACKAGE + '/files/config.json',
+        'policy': STATUS, 'theme': 'cat ' + THEME_FILE,
         'apk_path': 'pm path ' + PACKAGE, 'sdk': 'getprop ro.build.version.sdk',
     }
     state = {'identity': identity}
@@ -182,13 +185,14 @@ def snapshot(tv, profile, directory, phase):
     return state
 
 
-def verify(state, profile, baseline=None, artifact=None):
+def verify(state, profile, baseline=None, artifact=None, *, updated_theme=None):
     packages = set(state['packages'].splitlines())
     disabled = set(state['disabled'].splitlines())
     try:
         theme = json.loads(state['theme'])
     except ValueError as error:
         raise RuntimeError('无法读取电视上的主题配置') from error
+    require(isinstance(theme, dict), '电视主题配置必须是 JSON 对象')
     rules = policy(state['policy'])
     checks = {
         'original_default_home': state['home'].splitlines()[-1:] == [profile['stock_home']],
@@ -211,10 +215,14 @@ def verify(state, profile, baseline=None, artifact=None):
             'same_disabled': disabled == set(baseline['disabled'].splitlines()),
             'same_helper_list': services(state['services']) == services(baseline['services']),
             'same_autostart': appop(state['autostart']) == appop(baseline['autostart']),
-            'same_theme': theme == json.loads(baseline['theme']),
             'same_rules': rules == policy(baseline['policy']),
             'same_boot': state['boot_id'] == baseline['boot_id'],
         })
+        if updated_theme is None:
+            checks['same_theme'] = theme == json.loads(baseline['theme'])
+        else:
+            checks['updated_theme'] = (json.dumps(theme, sort_keys=True) ==
+                                       json.dumps(updated_theme, sort_keys=True))
         # shortcut: date rollover cannot prove ledger continuity; report it as unverified.
         checks['usage_not_decreased'] = (int(field(state['policy'], 'used_ms')) >= int(field(baseline['policy'], 'used_ms'))
                                        if state['date'] == baseline['date'] else None)
@@ -315,8 +323,71 @@ def screenshot(tv, directory):
         tv('rm -f ' + remote)
 
 
+def wait_for_glass(tv):
+    for attempt in range(10):
+        bound = field(tv(STATUS), 'guard_bound') == 'true'
+        foreground = glass_foreground(tv('dumpsys activity activities'))
+        if bound and foreground:
+            break
+        if attempt < 9:
+            time.sleep(1)
+
+
+def enable_app_library(tv, profile, directory, before):
+    original = directory / 'before-theme.json'
+    tv.pull(THEME_FILE, original)
+    require(original.stat().st_size <= 65536, '原主题超过桌面的 64 KiB 读取上限')
+    require(original.read_text(encoding='utf-8').strip() == before['theme'],
+            '备份期间电视主题已变化，请重新检查')
+    theme = json.loads(before['theme'])
+    desired = dict(theme, **LIBRARY_FLAGS)
+    changed = not all(theme.get(key) is True for key in LIBRARY_FLAGS)
+    check_identity(tv, profile)
+    if changed:
+        candidate = directory / 'library-theme.json'
+        with candidate.open('x', encoding='utf-8') as stream:
+            os.chmod(candidate, 0o600)
+            json.dump(desired, stream, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+        require(candidate.stat().st_size <= 65536, '开启应用库后的主题超过桌面的 64 KiB 读取上限')
+        # Stage beside config.json so rename is atomic. The legacy ADB shell does not return
+        # the remote exit code: require the marker after both content checks and the rename.
+        staged = THEME_FILE + '.' + secrets.token_hex(8) + '.tmp'
+        try:
+            tv.run('--push', str(candidate), staged)
+            applied = tv(f'[ "$(sha256sum {staged} | cut -c1-64)" = {sha256(candidate)} ] && '
+                         f'[ "$(sha256sum {THEME_FILE} | cut -c1-64)" = {sha256(original)} ] && '
+                         f'mv -f {staged} {THEME_FILE} && echo applied')
+            require(applied == 'applied', '主题传输、原文件比对或替换失败，请检查报告')
+        except (Exception, KeyboardInterrupt):
+            try:
+                check_identity(tv, profile)
+                require(tv('rm -f ' + staged + ' && echo removed') == 'removed', '清理失败')
+            except Exception as cleanup_error:
+                print(f'未能确认已清理电视临时文件 {staged}：{cleanup_error}', file=sys.stderr)
+            raise
+
+    # CLEAR_TASK | NEW_TASK creates MainActivity again even if its singleTask instance
+    # was already visible. Force-stopping the package would interrupt the accessibility service.
+    started = tv('am start -f 0x10008000 -a android.intent.action.MAIN -n ' + PACKAGE + '/.MainActivity')
+    require('Activity not started' not in started, '主题已就绪，玻璃桌面未重新打开')
+    wait_for_glass(tv)
+    after = snapshot(tv, profile, directory, 'after')
+    checks = verify(after, profile, before, updated_theme=desired)
+    checks['same_apk'] = before['apk_sha256'] == after['apk_sha256']
+    checks['glass_foreground'] = glass_foreground(after['activity'])
+    check_result(checks, directory, 'after')
+    return {'status': 'library_enabled' if changed else 'library_already_enabled',
+            'manual_checks': ['用遥控器打开应用库，按确定切换首页显示']}
+
+
 def execute(action, tv, profile, directory, artifact=None, sdk=None, installer=push):
     before = snapshot(tv, profile, directory, 'before')
+    if action == 'enable-library':
+        # Ignore drift only for the two flags this action is explicitly meant to set.
+        other_keys = {key: value for key, value in profile['theme'].items() if key not in LIBRARY_FLAGS}
+        baseline_profile = dict(profile, theme=other_keys)
+        check_result(verify(before, baseline_profile), directory, 'before')
+        return enable_app_library(tv, baseline_profile, directory, before)
     check_result(verify(before, profile), directory, 'before')
     if action == 'verify':
         return {'status': 'verified', 'manual_checks': ['原 PIN 与遥控器', 'HDMI 音画']}
@@ -331,13 +402,7 @@ def execute(action, tv, profile, directory, artifact=None, sdk=None, installer=p
     installer(tv.env['TV_HOST'], directory / 'candidate.apk', artifact)
     check_identity(tv, profile)
     tv('am start -a android.intent.action.MAIN -n ' + PACKAGE + '/.MainActivity')
-    for attempt in range(10):
-        bound = field(tv(STATUS), 'guard_bound') == 'true'
-        foreground = glass_foreground(tv('dumpsys activity activities'))
-        if bound and foreground:
-            break
-        if attempt < 9:
-            time.sleep(1)
+    wait_for_glass(tv)
     after = snapshot(tv, profile, directory, 'after')
     checks = verify(after, profile, before, artifact)
     checks['glass_foreground'] = glass_foreground(after['activity'])
@@ -360,8 +425,26 @@ def validate_request(args):
     check_target(args.host, args.port)
     if args.action == 'install' and (not args.apk or not re.fullmatch(r'[0-9a-fA-F]{64}', args.sha256 or '')):
         raise RuntimeError('安装需要 APK 路径和已测试包的 64 位 SHA-256')
-    if args.action == 'verify' and (args.apk or args.sha256):
+    if args.action != 'install' and (args.apk or args.sha256):
         raise RuntimeError('--apk 和 --sha256 仅用于 install')
+
+
+def sync_library_profile(path, profile, directory):
+    # A retry can finish this local step after a lost ADB connection or an interrupted run.
+    path = path.resolve()
+    current = load_profile(path)
+    require(current['identity'] == profile['identity'], '本机设备身份已变化，请重新打开控制台')
+    if not all(current['theme'].get(key) is True for key in LIBRARY_FLAGS):
+        current['theme'].update(LIBRARY_FLAGS)
+        # Keep the temporary file on the same volume, also for a custom --profile.
+        staging_dir = directory if path.stat().st_dev == directory.stat().st_dev else path.parent
+        pending = staging_dir / ('library-profile-' + secrets.token_hex(8) + '.tmp')
+        try:
+            save(pending, current)
+            os.replace(pending, path)
+        finally:
+            pending.unlink(missing_ok=True)
+    profile.update(current)
 
 
 def run_request(args, profile):
@@ -387,9 +470,14 @@ def run_request(args, profile):
             save(directory / 'artifact.json', artifact)
         result = execute(args.action, ProjectTV(args.host, args.port), profile, directory,
                          artifact, sdk)
+        if args.action == 'enable-library':
+            sync_library_profile(args.profile, profile, directory)
         save(directory / 'result.json', result)
-        print('完成：', result['status'])
-        print('只报告自动核验；实体遥控器与 HDMI 音画仍需人工确认。')
+        if args.action == 'enable-library':
+            print('应用库已开启。请在玻璃桌面打开「应用库」，用方向键选应用，按确定勾选或取消。')
+        else:
+            print('完成：', result['status'])
+            print('只报告自动核验；实体遥控器与 HDMI 音画仍需人工确认。')
         return 0
     except Exception as error:
         save(directory / 'result.json', {'status': 'failed', 'error': str(error),
@@ -403,17 +491,19 @@ def console(options, profile):
     try:
         while True:
             print('\nGlass TV 部署控制台\n1. 检查电视（只读）\n2. 部署默认版本并核验'
-                  '\n3. 部署其他已测试 APK\n0. 退出')
+                  '\n3. 部署其他已测试 APK\n4. 开启应用库（重新打开玻璃桌面）\n0. 退出')
             choice = input('选择操作 > ').strip()
             if choice == '0':
                 return 0
-            action = {'1': 'verify', '2': 'install', '3': 'install'}.get(choice)
+            action = {'1': 'verify', '2': 'install', '3': 'install', '4': 'enable-library'}.get(choice)
             if action is None:
-                print('请选择 1、2、3 或 0。')
+                print('请选择 1、2、3、4 或 0。')
                 continue
             if choice == '2' and not pinned.get('apk'):
                 print('本机尚未预填默认安装包，可选 3 指定已测试的 APK。')
                 continue
+            if choice == '4':
+                print('将核验主题并重新打开玻璃桌面。首次修改主题时，手调的列数、动效、壁纸等可能恢复为主题值。')
             host = input('电视当前 IPv4（回车返回菜单） > ').strip()
             if not host:
                 continue
@@ -442,7 +532,7 @@ def console(options, profile):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', nargs='?', choices=['console', 'verify', 'install'],
+    parser.add_argument('action', nargs='?', choices=['console', 'verify', 'install', 'enable-library'],
         help='在终端省略操作时打开交互菜单')
     parser.add_argument('--host', help='明确指定的电视 IPv4；不扫描网络')
     parser.add_argument('--port', type=int, default=5555)
@@ -451,7 +541,7 @@ def main(argv=None):
     parser.add_argument('--sha256', help='已测试 APK 的预期 SHA-256；安装必须提供')
     args = parser.parse_args(argv)
     if args.action is None and not sys.stdin.isatty():
-        parser.error('请选择 console、verify 或 install')
+        parser.error('请选择 console、verify、install 或 enable-library')
     try:
         if args.action in (None, 'console'):
             require(not (args.host or args.apk or args.sha256), '控制台将在菜单内读取 IP 和 APK')

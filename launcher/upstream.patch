@@ -183,7 +183,7 @@ index 3733b517..9f751c6e 100644
          Intent intent = new Intent(Intent.ACTION_MAIN).setComponent(
                  new ComponentName(app.activityInfo.packageName, app.activityInfo.name));
 diff --git a/main/java/com/gathin/tvhome/HomeKeyService.java b/main/java/com/gathin/tvhome/HomeKeyService.java
-index 405f2405..f15852e2 100644
+index 405f2405..4f1213b2 100644
 --- a/main/java/com/gathin/tvhome/HomeKeyService.java
 +++ b/main/java/com/gathin/tvhome/HomeKeyService.java
 @@ -45,6 +45,10 @@ import java.util.Set;
@@ -212,7 +212,7 @@ index 405f2405..f15852e2 100644
      @Override
      public void onDestroy() {
          if (running == this) running = null;
-+        if (viewingGuard != null) { viewingGuard.close(); viewingGuard = null; }
++        closeViewingGuard();
          RemoteKeys.frontPackage = "";
          RemoteKeys.release(this);
          stopWaitingForUnlock();
@@ -255,7 +255,7 @@ index 405f2405..f15852e2 100644
          if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
          // A scancode entry is more specific than any keycode, so it goes first.
          if (RemoteKeys.handle(this, event, inFront(appScancodes, frontAppScancodes, event.getScanCode()),
-@@ -305,9 +321,11 @@ public class HomeKeyService extends AccessibilityService {
+@@ -305,14 +321,25 @@ public class HomeKeyService extends AccessibilityService {
              redirectHomeKey(event);
              return false;
          }
@@ -267,19 +267,35 @@ index 405f2405..f15852e2 100644
 +
 +    static boolean isIptvWindow(Set<String> windows, CharSequence pkg, CharSequence cls) {
 +        return windows.contains(pkg + "/" + cls);
++    }
++
++    private void closeViewingGuard() {
++        if (viewingGuard != null) {
++            viewingGuard.close();
++            viewingGuard = null;
++        }
      }
  
      /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
-@@ -321,6 +339,8 @@ public class HomeKeyService extends AccessibilityService {
+     @Override
+     public boolean onUnbind(Intent intent) {
++        stopWaitingForUnlock();
++        closeViewingGuard();
+         RemoteKeys.release(this);
+         if (repairRecord && !steppingOut) ServiceRepair.disconnected(this, getClass());
+         return super.onUnbind(intent);
+@@ -321,6 +348,10 @@ public class HomeKeyService extends AccessibilityService {
      @Override
      public void onAccessibilityEvent(AccessibilityEvent event) {
          if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
++        // Our readout is not a foreground app and must not replace the remembered HDMI window.
++        if (viewingGuard != null && viewingGuard.isCountdownWindow(event.getPackageName(), event.getWindowId())) return;
 +        if (viewingGuard != null) viewingGuard.window(event.getPackageName(), event.getClassName());
 +        tvPlayerForeground = isIptvWindow(tvPlayerWindows, event.getPackageName(), event.getClassName());
          // app_keys "front:" entries: only activities count, so a toast or the volume bar doesn't change the app in front.
          if ((!frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty())
                  && event.getPackageName() != null && event.getClassName() != null) {
-@@ -440,9 +460,8 @@ public class HomeKeyService extends AccessibilityService {
+@@ -440,9 +471,8 @@ public class HomeKeyService extends AccessibilityService {
      }
  
      private void openHome() {
@@ -292,7 +308,7 @@ index 405f2405..f15852e2 100644
      }
  
 diff --git a/main/java/com/gathin/tvhome/MainActivity.java b/main/java/com/gathin/tvhome/MainActivity.java
-index dc7f6222..17311d7d 100644
+index dc7f6222..9c092d96 100644
 --- a/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/main/java/com/gathin/tvhome/MainActivity.java
 @@ -142,6 +142,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
@@ -303,7 +319,16 @@ index dc7f6222..17311d7d 100644
      private RecyclerView grid;
      private FrameLayout root;
      private WallpaperPlayer wallpaperPlayer;
-@@ -918,6 +919,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -357,6 +358,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     /** Tile menu's "Add to dock": the app waiting for a dock place in edit-dock mode, or null. */
+     private String dockEditAppKey;
+     private AppLibraryDialog appLibrary;
++    private static final int LIBRARY_PIN_REQUEST = 43;
++    private final LibraryPinGate libraryPin = new LibraryPinGate();
+     private boolean appLibrarySelection;
+     private boolean libraryOkOpens;
+     private boolean libraryFocusPending;
+@@ -918,6 +921,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          btnWifi.setOnKeyListener(pillKeys);
          btnVpn.setOnKeyListener(pillKeys);
          btnSettings.setOnKeyListener(pillKeys);
@@ -313,7 +338,15 @@ index dc7f6222..17311d7d 100644
          btnReorder.setOnKeyListener(pillKeys);
          btnLibraryTop.setOnKeyListener(pillKeys);
          for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
-@@ -1103,6 +1107,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1055,6 +1061,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onNewIntent(Intent intent) {
+         super.onNewIntent(intent);
++        libraryPin.cancel();
+         if (openLauncherSettingsIfAsked(intent)) return;
+         if (openLibraryIfAsked(intent)) return;
+         if (openInputsIfAsked(intent)) return;
+@@ -1103,6 +1110,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              recreate();
              return;
          }
@@ -322,7 +355,24 @@ index dc7f6222..17311d7d 100644
          restartIdleClock();
          promptsPaused = false;
          if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
-@@ -1311,6 +1317,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1163,6 +1172,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+         super.onActivityResult(requestCode, resultCode, data);
++        if (requestCode == LIBRARY_PIN_REQUEST) {
++            libraryPin.result(resultCode == RESULT_OK);
++            return;
++        }
+         if (requestCode == LAUNCHER_SETTINGS_REQUEST && resultCode == RESULT_OK
+                 && data != null && data.getBooleanExtra(LauncherSettingsActivity.EXTRA_REORDER, false)) {
+             getIntent().putExtra(LauncherSettingsActivity.EXTRA_REORDER, true);
+@@ -1306,11 +1319,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onPause() {
+         super.onPause();
++        libraryPin.pause();
+         resumed = false;
+         // No UP reaches a paused Home, so a vendor-key hold it saw go down would still open its app later.
          // Only Home's own share is dropped: a key service that saw the same DOWN keeps its hold.
          RemoteKeys.release(this);
          cancelHoldOk();
@@ -330,15 +380,42 @@ index dc7f6222..17311d7d 100644
          root.removeCallbacks(showIdleClock);
          endReorder();   // Home or another app while reordering keeps the order so far
          wallpaperPlayer.stop();
-@@ -1785,6 +1792,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1369,6 +1384,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     public void onWindowFocusChanged(boolean hasFocus) {
+         super.onWindowFocusChanged(hasFocus);
+         if (hasFocus) {
++            openVerifiedLibrary();
+             startPendingSettingsReorder();
+             if (libraryFocusPending && appLibrary == null) focusLibrary();
+             showCardPrompt();
+@@ -1785,11 +1801,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      @Override
      public void onLibraryRequested() {
++        if (!appLibraryEnabled || !ViewingPolicy.permit(this) || !libraryPin.begin()) return;
++        libraryFromTopBar = false;
++        libraryFromVpnPill = false;
++        startActivityForResult(new Intent(this, ViewingSettingsActivity.class)
++                .setAction(ViewingSettingsActivity.ACTION_VERIFY_LIBRARY_PIN), LIBRARY_PIN_REQUEST);
++    }
++
++    @Override protected void onPostResume() {
++        super.onPostResume();
++        openVerifiedLibrary();
++    }
++
++    private void openVerifiedLibrary() {
++        if (!resumed || !hasWindowFocus() || isFinishing() || isDestroyed() || !libraryPin.takeApproval()) return;
 +        if (!ViewingPolicy.permit(this)) return;
          if (appLibrary != null) appLibrary.close();
          if (openPopup != null) openPopup.dismiss();
          libraryFocusPending = false;
-@@ -3246,6 +3254,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+-        libraryFromTopBar = false;
+-        libraryFromVpnPill = false;
+         appLibrary = new AppLibraryDialog(this, animations, reducedMotion, appLibrarySelection, libraryOkOpens, adapter::containsPackage, () -> reloadApps(false), () -> {
+             appLibrary = null;
+             openPopup = null;
+@@ -3246,6 +3275,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       *  low-memory TV the app can push the launcher out of memory, and an apply() still in flight was lost then, so
       *  every Home press opened the app again. */
      private boolean openLiveTvAfterBoot() {
@@ -346,7 +423,7 @@ index dc7f6222..17311d7d 100644
          String app = openOnStartChoice ? getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
                  .getString(OpenOnStart.KEY, "") : "";
          if (!bootToLiveTv && app.isEmpty()) return false;
-@@ -3298,6 +3307,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -3298,6 +3328,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** The TV's own source-selection panel, for TVs that have no TvInputManager (TCL Android TV 9): a
       *  service, or an activity on sets whose panel is a dialog (BYINTEK U4's QuickSourceActivity). */
      private void openSourcePanel() {
@@ -354,7 +431,7 @@ index dc7f6222..17311d7d 100644
          Intent i = new Intent(sourcePanelAction);
          ComponentName c = ComponentName.unflattenFromString(sourcePanelService);
          if (c != null) i.setComponent(c);
-@@ -3321,6 +3331,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -3321,6 +3352,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      }
  
      private void open(Intent i) {
@@ -362,7 +439,7 @@ index dc7f6222..17311d7d 100644
          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
          try {
              startActivity(i);
-@@ -3348,6 +3359,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -3348,6 +3380,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       *  throws SecurityException, which used to take Home down with it (YaOS before the manifest asked
       *  for ACCESS_TV_SOURCE). */
      private void openInput(String inputId) {
@@ -370,7 +447,7 @@ index dc7f6222..17311d7d 100644
          // A CEC device is a child input of its HDMI port; the vendor source number belongs to the port
          // (MiTV-MFFU0). Only that lookup uses the parent: the generic path below still opens the child.
          String sourceId = inputId;
-@@ -3414,6 +3426,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -3414,6 +3447,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
  
      /** Dropdown menu under the Inputs pill: HDMI ports (with connection state), AV and Live TV. */
      private void showInputs() {

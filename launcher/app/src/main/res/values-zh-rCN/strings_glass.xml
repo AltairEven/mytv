@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Strings this fork adds; upstream strings.xml stays untouched. -->
 <resources>
+    <string name="viewing_library_pin_prompt">输入 6 位管理 PIN，打开应用库。</string>
+    <string name="viewing_library_pin_help">在应用库中选择首页显示的应用。</string>
+    <string name="viewing_open_library">打开应用库</string>
     <string name="viewing_notice_available">可以观看</string>
     <string name="viewing_notice_blocked">暂不可用</string>
     <string name="viewing_notice_low_time">时间快用完</string>
     <string name="viewing_notice_remaining">剩余 %1$d 分钟</string>
+    <string name="viewing_seconds_remaining">剩余 %1$d 秒</string>
     <string name="viewing_notice_under_minute">剩余不足 1 分钟</string>
     <string name="viewing_notice_until">本时段至 %1$s</string>
     <string name="viewing_notice_opens">%1$s 起可观看</string>

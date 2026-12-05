@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -220,6 +221,132 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(sleep.call_count,2)
         self.assertEqual(sum(c.args[0] == deploy.STATUS for c in tv.call_args_list),3)
         self.assertEqual(sum(c.args[0] == 'dumpsys activity activities' for c in tv.call_args_list),3)
+
+
+class LibraryTests(unittest.TestCase):
+    """Exercise menu 4 and the CLI against a local file standing in for the live theme."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.profile, self.state = fixture()
+        self.profile_file = self.root / 'tv-device.json'
+        deploy.save(self.profile_file, self.profile)
+        self.theme = self.root / 'config.json'
+        self.original = dict(self.profile['theme'], app_library=False,
+                             hidden_apps=['org.example.hidden'], app_labels=['org.example.player=播放器'],
+                             extension={'rows': [1, True]})
+        self.theme.write_text(json.dumps(self.original, ensure_ascii=False, indent=2) + '\n')
+        self.tv = Mock(side_effect=self.shell)
+        self.tv.pull.side_effect = lambda remote, local: shutil.copyfile(self.root / remote, local)
+        self.tv.run.side_effect = self.upload
+        for obj, name, value in ((deploy, 'WORK', self.root / 'work'), (deploy, 'THEME_FILE', 'config.json'),
+                                 (deploy, 'ProjectTV', Mock(return_value=self.tv)),
+                                 (deploy, 'snapshot', Mock(side_effect=self.snapshot)),
+                                 (deploy, 'push', Mock(side_effect=AssertionError('unexpected installer'))),
+                                 (deploy.time, 'sleep', Mock()), (deploy.sys, 'stdout', io.StringIO())):
+            p = patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def snapshot(self, tv, profile, directory, phase):
+        deploy.check_identity(tv, profile)
+        state = dict(self.state, theme=self.theme.read_text().strip())
+        deploy.save(directory / (phase + '-state.json'), state)
+        return state
+
+    def upload(self, flag, local, remote):
+        self.assertEqual(flag, '--push')
+        self.assertEqual((Path(local).parent / 'before-theme.json').read_bytes(), self.theme.read_bytes())
+        shutil.copyfile(local, self.root / remote)
+
+    def shell(self, command):
+        if command.startswith('getprop '):
+            return self.profile['identity'].get(command[8:], '')
+        if command == deploy.STATUS:
+            return self.state['policy']
+        if command == 'dumpsys activity activities':
+            return self.state['activity']
+        if command == 'am start -f 0x10008000 -a android.intent.action.MAIN -n ' + deploy.PACKAGE + '/.MainActivity':
+            return 'Starting: Intent'
+        if command.startswith(('[ "$(sha256sum ', 'rm -f config.json.')):
+            # Execute the same check/rename/cleanup commands on temporary files, never via ADB.
+            if not shutil.which('sha256sum'):
+                command = 'sha256sum() { shasum -a 256 "$@"; }\n' + command
+            return subprocess.run(['sh', '-c', command], cwd=self.root, capture_output=True,
+                                  text=True).stdout.strip()
+        self.fail('unexpected command: ' + command)
+
+    def enable(self):
+        return deploy.main(['enable-library', '--host', '192.0.2.10', '--profile', str(self.profile_file)])
+
+    def test_menu_enables_selection_and_repeat_preserves_files(self):
+        with patch('builtins.input', side_effect=['4', '192.0.2.10', '0']):
+            self.assertEqual(deploy.main(['console', '--profile', str(self.profile_file)]), 0)
+        self.assertIn('应用库已开启', deploy.sys.stdout.getvalue())
+        self.assertEqual(json.loads(self.theme.read_bytes()), dict(self.original, **deploy.LIBRARY_FLAGS))
+        expected = dict(self.profile, theme=dict(self.profile['theme'], **deploy.LIBRARY_FLAGS))
+        self.assertEqual(deploy.load_profile(self.profile_file), expected)
+        self.assertEqual(self.profile_file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.enable(), 0)
+        self.tv.run.assert_called_once()
+        statuses = {json.loads(p.read_text())['status'] for p in deploy.WORK.glob('deploy/*/result.json')}
+        self.assertEqual(statuses, {'library_enabled', 'library_already_enabled'})
+
+    def test_partial_upload_or_concurrent_edit_preserves_live_theme_and_profile(self):
+        for concurrent in (False, True):
+            with self.subTest(concurrent=concurrent):
+                before = self.theme.read_bytes()
+                edited = before + b' '
+                def bad_upload(flag, local, staged):
+                    if concurrent:
+                        self.upload(flag, local, staged)
+                        self.theme.write_bytes(edited)
+                    else:
+                        (self.root / staged).write_bytes(b'partial')
+                self.tv.run.side_effect = bad_upload
+                self.assertEqual(self.enable(), 1)
+                self.assertEqual(self.theme.read_bytes(), edited if concurrent else before)
+                self.assertEqual(deploy.load_profile(self.profile_file), self.profile)
+                self.assertEqual(list(self.root.glob('config.json.*.tmp')), [])
+                self.assertFalse(any(c.args[0].startswith('am start') for c in self.tv.call_args_list))
+
+    def test_failed_after_check_can_resume_without_rewriting_the_theme(self):
+        self.state['activity'] = 'mResumedActivity: ActivityRecord{org.example/.Player}'
+        self.assertEqual(self.enable(), 1)
+        self.assertEqual(json.loads(self.theme.read_bytes()), dict(self.original, **deploy.LIBRARY_FLAGS))
+        self.assertEqual(deploy.load_profile(self.profile_file), self.profile)
+        self.state['activity'] = fixture()[1]['activity']
+        self.assertEqual(self.enable(), 0)
+        self.tv.run.assert_called_once()
+        self.assertTrue(deploy.load_profile(self.profile_file)['theme']['app_library_selection'])
+
+    def test_readback_checks_unknown_fields_and_requires_real_boolean_switches(self):
+        for altered in ({'extension': {'rows': [True, 1]}}, {'app_library_selection': 1}):
+            with self.subTest(altered=altered):
+                self.theme.write_text(json.dumps(self.original))
+                def snapshot(tv, profile, directory, phase):
+                    if phase == 'after':
+                        live = json.loads(self.theme.read_bytes())
+                        self.theme.write_text(json.dumps(dict(live, **altered)))
+                    return self.snapshot(tv, profile, directory, phase)
+                deploy.snapshot.side_effect = snapshot
+                self.assertEqual(self.enable(), 1)
+                self.assertIn('updated_theme', deploy.sys.stdout.getvalue())
+                self.assertEqual(deploy.load_profile(self.profile_file), self.profile)
+
+    def test_invalid_theme_unrelated_drift_and_failed_backup_block_all_writes(self):
+        for raw in ('[false]', '{', '{}', json.dumps(dict(self.original, label='x' * 65536))):
+            with self.subTest(raw=raw[:10]):
+                self.theme.write_text(raw)
+                self.assertEqual(self.enable(), 1)
+        self.theme.write_text(json.dumps(self.original))
+        self.tv.pull.side_effect = OSError('backup failed')
+        self.assertEqual(self.enable(), 1)
+        self.tv.run.assert_not_called()
+        self.assertEqual(deploy.load_profile(self.profile_file), self.profile)
+        self.assertFalse(any(c.args[0].startswith('am start') for c in self.tv.call_args_list))
 
 
 class ConsoleTests(unittest.TestCase):
